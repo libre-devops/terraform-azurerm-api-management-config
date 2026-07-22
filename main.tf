@@ -33,6 +33,11 @@ resource "azurerm_api_management_logger" "this" {
       user_assigned_identity_client_id = eventhub.value.user_assigned_identity_client_id
     }
   }
+
+  # Named values are referenced by {{key}} strings that Terraform's graph cannot see, so the edge
+  # is declared: consumers create after named values and, crucially, destroy before them (APIM
+  # refuses to delete a named value something still references).
+  depends_on = [azurerm_api_management_named_value.this]
 }
 
 resource "azurerm_api_management_named_value" "this" {
@@ -124,6 +129,11 @@ resource "azurerm_api_management_backend" "this" {
       }
     }
   }
+
+  # Named values are referenced by {{key}} strings that Terraform's graph cannot see, so the edge
+  # is declared: consumers create after named values and, crucially, destroy before them (APIM
+  # refuses to delete a named value something still references).
+  depends_on = [azurerm_api_management_named_value.this]
 }
 
 resource "azurerm_api_management_api" "this" {
@@ -215,6 +225,11 @@ resource "azurerm_api_management_api_policy" "this" {
   api_name    = azurerm_api_management_api.this[each.key].name
   xml_content = each.value.policy_xml_content
   xml_link    = each.value.policy_xml_link
+
+  # Named values are referenced by {{key}} strings that Terraform's graph cannot see, so the edge
+  # is declared: consumers create after named values and, crucially, destroy before them (APIM
+  # refuses to delete a named value something still references).
+  depends_on = [azurerm_api_management_named_value.this]
 }
 
 resource "azurerm_api_management_product" "this" {
@@ -242,6 +257,11 @@ resource "azurerm_api_management_product_policy" "this" {
   product_id  = azurerm_api_management_product.this[each.key].product_id
   xml_content = each.value.policy_xml_content
   xml_link    = each.value.policy_xml_link
+
+  # Named values are referenced by {{key}} strings that Terraform's graph cannot see, so the edge
+  # is declared: consumers create after named values and, crucially, destroy before them (APIM
+  # refuses to delete a named value something still references).
+  depends_on = [azurerm_api_management_named_value.this]
 }
 
 resource "azurerm_api_management_product_api" "this" {
