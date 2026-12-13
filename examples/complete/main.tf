@@ -64,14 +64,14 @@ module "tags" {
 
 module "rg" {
   source  = "libre-devops/rg/azurerm"
-  version = "~> 4.0"
+  version = "~> 5.0"
 
   resource_groups = [{ name = local.rg_name, location = local.location, tags = module.tags.tags }]
 }
 
 module "law" {
   source  = "libre-devops/log-analytics-workspace/azurerm"
-  version = "~> 4.0"
+  version = "~> 5.0"
 
   resource_group_id = module.rg.ids[local.rg_name]
   location          = local.location
@@ -98,7 +98,7 @@ resource "azurerm_application_insights" "this" {
 
 module "api_management" {
   source  = "libre-devops/api-management/azurerm"
-  version = "~> 4.0"
+  version = "~> 5.0"
 
   resource_group_id = module.rg.ids[local.rg_name]
   location          = local.location

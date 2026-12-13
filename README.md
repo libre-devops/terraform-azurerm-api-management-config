@@ -56,6 +56,18 @@ are plan-known, so the cross-links never trip the for_each unknown-key trap.
 - Loggers take Application Insights (connection string, or `identity_client_id` for keyless) or
   Event Hub; an API opts into telemetry with its `diagnostic` object.
 
+## Upgrading from 4.x
+
+Version 5 of this module requires azurerm `>= 5.0.0, < 6.0.0`. azurerm 5 changed none of the API
+Management resources this module manages (loggers, named values, backends, APIs and their
+policies and diagnostics, products and their policies and API links, subscriptions), so the inputs
+are the same and a 4.x call works unchanged. The instance itself comes from the api-management
+module, which moves to azurerm 5 in its own 5.0.0.
+
+azurerm 5 also registers no resource providers by default. The subscription needs
+`Microsoft.ApiManagement` registered; list it in the provider's `resource_providers_to_register`, as
+the examples do.
+
 ## Security scan exceptions
 
 CI runs a trivy config scan that gates on HIGH and CRITICAL findings. Waivers live in
@@ -68,15 +80,15 @@ CI runs a trivy config scan that gates on HIGH and CRITICAL findings. Waivers li
 ## Requirements
 
 | Name | Version |
-|------|---------|
-| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.9.0, < 2.0.0 |
-| <a name="requirement_azurerm"></a> [azurerm](#requirement\_azurerm) | >= 4.0.0, < 5.0.0 |
+| ---- | ------- |
+| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.17.0, < 2.0.0 |
+| <a name="requirement_azurerm"></a> [azurerm](#requirement\_azurerm) | >= 5.0.0, < 6.0.0 |
 
 ## Providers
 
 | Name | Version |
-|------|---------|
-| <a name="provider_azurerm"></a> [azurerm](#provider\_azurerm) | 4.81.0 |
+| ---- | ------- |
+| <a name="provider_azurerm"></a> [azurerm](#provider\_azurerm) | 5.16.0 |
 
 ## Modules
 
@@ -85,7 +97,7 @@ No modules.
 ## Resources
 
 | Name | Type |
-|------|------|
+| ---- | ---- |
 | [azurerm_api_management_api.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/api_management_api) | resource |
 | [azurerm_api_management_api_diagnostic.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/api_management_api_diagnostic) | resource |
 | [azurerm_api_management_api_policy.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/api_management_api_policy) | resource |
@@ -100,7 +112,7 @@ No modules.
 ## Inputs
 
 | Name | Description | Type | Default | Required |
-|------|-------------|------|---------|:--------:|
+| ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_api_management_id"></a> [api\_management\_id](#input\_api\_management\_id) | Resource id of the API Management instance to configure; the instance name and resource group parse from it, per the estate's pass-ids principle. | `string` | n/a | yes |
 | <a name="input_apis"></a> [apis](#input\_apis) | APIs on the instance, keyed by API name. display\_name defaults to the key, protocols to https,<br/>and subscription\_required to true (anonymous APIs are a choice, never a default). Definitions<br/>arrive through import (an OpenAPI/Swagger/WSDL document, inline or by link); policy\_xml\_content<br/>or policy\_xml\_link attaches the API-scope policy; products lists product keys from var.products<br/>to link; diagnostic wires the API to a logger from var.loggers by key. | <pre>map(object({<br/>    revision              = optional(string, "1")<br/>    display_name          = optional(string)<br/>    path                  = optional(string)<br/>    protocols             = optional(list(string), ["https"])<br/>    api_type              = optional(string, "http")<br/>    service_url           = optional(string)<br/>    description           = optional(string)<br/>    subscription_required = optional(bool, true)<br/>    terms_of_service_url  = optional(string)<br/>    version               = optional(string)<br/>    version_set_id        = optional(string)<br/>    version_description   = optional(string)<br/>    revision_description  = optional(string)<br/>    source_api_id         = optional(string)<br/><br/>    subscription_key_parameter_names = optional(object({<br/>      header = string<br/>      query  = string<br/>    }))<br/><br/>    contact = optional(object({<br/>      email = optional(string)<br/>      name  = optional(string)<br/>      url   = optional(string)<br/>    }))<br/><br/>    license = optional(object({<br/>      name = optional(string)<br/>      url  = optional(string)<br/>    }))<br/><br/>    oauth2_authorization = optional(object({<br/>      authorization_server_name = string<br/>      scope                     = optional(string)<br/>    }))<br/><br/>    openid_authentication = optional(object({<br/>      openid_provider_name         = string<br/>      bearer_token_sending_methods = optional(list(string))<br/>    }))<br/><br/>    import = optional(object({<br/>      content_format = string<br/>      content_value  = string<br/>      wsdl_selector = optional(object({<br/>        service_name  = string<br/>        endpoint_name = string<br/>      }))<br/>    }))<br/><br/>    policy_xml_content = optional(string)<br/>    policy_xml_link    = optional(string)<br/><br/>    products = optional(list(string), [])<br/><br/>    diagnostic = optional(object({<br/>      logger_key                = string<br/>      identifier                = optional(string, "applicationinsights")<br/>      sampling_percentage       = optional(number, 100)<br/>      verbosity                 = optional(string, "information")<br/>      log_client_ip             = optional(bool, true)<br/>      always_log_errors         = optional(bool, true)<br/>      http_correlation_protocol = optional(string, "W3C")<br/>      operation_name_format     = optional(string, "Name")<br/>    }))<br/>  }))</pre> | `{}` | no |
 | <a name="input_backends"></a> [backends](#input\_backends) | Backends, keyed by name: the targets policies route to with set-backend-service. Credentials can inject headers or query parameters (a named value reference like {{my-secret}} keeps the secret server-side), and tls validation stays on unless self-signed backends force it off. | <pre>map(object({<br/>    url         = string<br/>    protocol    = optional(string, "http")<br/>    description = optional(string)<br/>    resource_id = optional(string)<br/>    title       = optional(string)<br/><br/>    credentials = optional(object({<br/>      certificate = optional(list(string))<br/>      header      = optional(map(string))<br/>      query       = optional(map(string))<br/>      authorization = optional(object({<br/>        scheme    = optional(string)<br/>        parameter = optional(string)<br/>      }))<br/>    }))<br/><br/>    proxy = optional(object({<br/>      url      = string<br/>      username = optional(string)<br/>      password = optional(string)<br/>    }))<br/><br/>    tls = optional(object({<br/>      validate_certificate_chain = optional(bool, true)<br/>      validate_certificate_name  = optional(bool, true)<br/>    }), {})<br/><br/>    circuit_breaker_rule = optional(object({<br/>      name                       = string<br/>      trip_duration              = string<br/>      accept_retry_after_enabled = optional(bool, false)<br/>      failure_condition = object({<br/>        interval_duration = string<br/>        count             = optional(number)<br/>        percentage        = optional(number)<br/>        error_reasons     = optional(list(string))<br/>        status_code_ranges = optional(list(object({<br/>          min = number<br/>          max = number<br/>        })), [])<br/>      })<br/>    }))<br/>  }))</pre> | `{}` | no |
@@ -112,7 +124,7 @@ No modules.
 ## Outputs
 
 | Name | Description |
-|------|-------------|
+| ---- | ----------- |
 | <a name="output_api_ids"></a> [api\_ids](#output\_api\_ids) | Map of API key to resource id. |
 | <a name="output_api_ids_zipmap"></a> [api\_ids\_zipmap](#output\_api\_ids\_zipmap) | Map of API key to {name, id} for easy composition. |
 | <a name="output_backend_ids"></a> [backend\_ids](#output\_backend\_ids) | Map of backend key to resource id. |

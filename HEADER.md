@@ -56,6 +56,18 @@ are plan-known, so the cross-links never trip the for_each unknown-key trap.
 - Loggers take Application Insights (connection string, or `identity_client_id` for keyless) or
   Event Hub; an API opts into telemetry with its `diagnostic` object.
 
+## Upgrading from 4.x
+
+Version 5 of this module requires azurerm `>= 5.0.0, < 6.0.0`. azurerm 5 changed none of the API
+Management resources this module manages (loggers, named values, backends, APIs and their
+policies and diagnostics, products and their policies and API links, subscriptions), so the inputs
+are the same and a 4.x call works unchanged. The instance itself comes from the api-management
+module, which moves to azurerm 5 in its own 5.0.0.
+
+azurerm 5 also registers no resource providers by default. The subscription needs
+`Microsoft.ApiManagement` registered; list it in the provider's `resource_providers_to_register`, as
+the examples do.
+
 ## Security scan exceptions
 
 CI runs a trivy config scan that gates on HIGH and CRITICAL findings. Waivers live in
