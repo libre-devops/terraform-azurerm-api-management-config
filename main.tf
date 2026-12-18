@@ -1,8 +1,14 @@
-# The gateway's working configuration in one call: loggers, named values, backends, APIs (with
-# their policies, product links, and diagnostics), products (with their policies), and
-# subscriptions, all keyed by readable names that cross-reference each other (an API lists the
-# product keys it joins; a subscription scopes by product or API key; a diagnostic names its
-# logger). Everything targets the instance passed by id.
+# The gateway's working configuration in one call: loggers, named values, backends, policy
+# fragments, the global policy, APIs (with their policies, operation policies, product links, and
+# diagnostics), products (with their policies), and subscriptions, all keyed by readable names that
+# cross-reference each other (an API lists the product keys it joins; a subscription scopes by
+# product or API key; a diagnostic names its logger). Everything targets the instance passed by id.
+#
+# Policies reference named values ({{key}}), backends (set-backend-service backend-id), loggers
+# (log-to-eventhub logger-id) and fragments (include-fragment) by strings that Terraform's graph
+# cannot see, and API Management checks those references when a policy is saved and refuses to
+# delete anything a policy still references. So every policy and fragment declares the edges:
+# created after what it may reference, destroyed before it.
 
 resource "azurerm_api_management_logger" "this" {
   for_each = var.loggers
@@ -136,6 +142,41 @@ resource "azurerm_api_management_backend" "this" {
   depends_on = [azurerm_api_management_named_value.this]
 }
 
+resource "azurerm_api_management_policy_fragment" "this" {
+  for_each = var.policy_fragments
+
+  api_management_id = var.api_management_id
+
+  name        = each.key
+  value       = each.value.value
+  description = each.value.description
+  format      = each.value.format
+
+  # A fragment is policy XML too. See the note at the top of the file.
+  depends_on = [
+    azurerm_api_management_named_value.this,
+    azurerm_api_management_backend.this,
+    azurerm_api_management_logger.this,
+  ]
+}
+
+resource "azurerm_api_management_policy" "this" {
+  for_each = var.global_policy != null ? { global = var.global_policy } : {}
+
+  api_management_id = var.api_management_id
+
+  xml_content = each.value.xml_content
+  xml_link    = each.value.xml_link
+
+  # See the note at the top of the file.
+  depends_on = [
+    azurerm_api_management_named_value.this,
+    azurerm_api_management_backend.this,
+    azurerm_api_management_logger.this,
+    azurerm_api_management_policy_fragment.this,
+  ]
+}
+
 resource "azurerm_api_management_api" "this" {
   for_each = var.apis
 
@@ -226,10 +267,33 @@ resource "azurerm_api_management_api_policy" "this" {
   xml_content = each.value.policy_xml_content
   xml_link    = each.value.policy_xml_link
 
-  # Named values are referenced by {{key}} strings that Terraform's graph cannot see, so the edge
-  # is declared: consumers create after named values and, crucially, destroy before them (APIM
-  # refuses to delete a named value something still references).
-  depends_on = [azurerm_api_management_named_value.this]
+  # See the note at the top of the file.
+  depends_on = [
+    azurerm_api_management_named_value.this,
+    azurerm_api_management_backend.this,
+    azurerm_api_management_logger.this,
+    azurerm_api_management_policy_fragment.this,
+  ]
+}
+
+resource "azurerm_api_management_api_operation_policy" "this" {
+  for_each = local.operation_policies
+
+  resource_group_name = local.rg_name
+  api_management_name = local.apim_name
+
+  api_name     = azurerm_api_management_api.this[each.value.api_key].name
+  operation_id = each.value.operation_id
+  xml_content  = each.value.xml_content
+  xml_link     = each.value.xml_link
+
+  # See the note at the top of the file.
+  depends_on = [
+    azurerm_api_management_named_value.this,
+    azurerm_api_management_backend.this,
+    azurerm_api_management_logger.this,
+    azurerm_api_management_policy_fragment.this,
+  ]
 }
 
 resource "azurerm_api_management_product" "this" {
@@ -258,10 +322,13 @@ resource "azurerm_api_management_product_policy" "this" {
   xml_content = each.value.policy_xml_content
   xml_link    = each.value.policy_xml_link
 
-  # Named values are referenced by {{key}} strings that Terraform's graph cannot see, so the edge
-  # is declared: consumers create after named values and, crucially, destroy before them (APIM
-  # refuses to delete a named value something still references).
-  depends_on = [azurerm_api_management_named_value.this]
+  # See the note at the top of the file.
+  depends_on = [
+    azurerm_api_management_named_value.this,
+    azurerm_api_management_backend.this,
+    azurerm_api_management_logger.this,
+    azurerm_api_management_policy_fragment.this,
+  ]
 }
 
 resource "azurerm_api_management_product_api" "this" {
@@ -297,9 +364,11 @@ resource "azurerm_api_management_api_diagnostic" "this" {
   resource_group_name = local.rg_name
   api_management_name = local.apim_name
 
-  api_name                 = azurerm_api_management_api.this[each.key].name
-  identifier               = each.value.identifier
-  api_management_logger_id = azurerm_api_management_logger.this[each.value.logger_key].id
+  api_name   = azurerm_api_management_api.this[each.key].name
+  identifier = each.value.identifier
+  # A module logger by key, or any logger by id: the built-in azuremonitor logger exists on every
+  # instance and cannot be created through azurerm.
+  api_management_logger_id = each.value.logger_key != null ? azurerm_api_management_logger.this[each.value.logger_key].id : each.value.logger_id
 
   sampling_percentage       = each.value.sampling_percentage
   verbosity                 = each.value.verbosity
@@ -307,4 +376,121 @@ resource "azurerm_api_management_api_diagnostic" "this" {
   always_log_errors         = each.value.always_log_errors
   http_correlation_protocol = each.value.http_correlation_protocol
   operation_name_format     = each.value.operation_name_format
+  metrics_enabled           = each.value.metrics_enabled
+
+  dynamic "frontend_request" {
+    for_each = each.value.frontend_request != null ? [each.value.frontend_request] : []
+    content {
+      body_bytes     = frontend_request.value.body_bytes
+      headers_to_log = frontend_request.value.headers_to_log
+
+      dynamic "data_masking" {
+        for_each = frontend_request.value.data_masking != null ? [frontend_request.value.data_masking] : []
+        content {
+          dynamic "headers" {
+            for_each = data_masking.value.headers
+            content {
+              mode  = headers.value.mode
+              value = headers.value.value
+            }
+          }
+
+          dynamic "query_params" {
+            for_each = data_masking.value.query_params
+            content {
+              mode  = query_params.value.mode
+              value = query_params.value.value
+            }
+          }
+        }
+      }
+    }
+  }
+
+  dynamic "frontend_response" {
+    for_each = each.value.frontend_response != null ? [each.value.frontend_response] : []
+    content {
+      body_bytes     = frontend_response.value.body_bytes
+      headers_to_log = frontend_response.value.headers_to_log
+
+      dynamic "data_masking" {
+        for_each = frontend_response.value.data_masking != null ? [frontend_response.value.data_masking] : []
+        content {
+          dynamic "headers" {
+            for_each = data_masking.value.headers
+            content {
+              mode  = headers.value.mode
+              value = headers.value.value
+            }
+          }
+
+          dynamic "query_params" {
+            for_each = data_masking.value.query_params
+            content {
+              mode  = query_params.value.mode
+              value = query_params.value.value
+            }
+          }
+        }
+      }
+    }
+  }
+
+  dynamic "backend_request" {
+    for_each = each.value.backend_request != null ? [each.value.backend_request] : []
+    content {
+      body_bytes     = backend_request.value.body_bytes
+      headers_to_log = backend_request.value.headers_to_log
+
+      dynamic "data_masking" {
+        for_each = backend_request.value.data_masking != null ? [backend_request.value.data_masking] : []
+        content {
+          dynamic "headers" {
+            for_each = data_masking.value.headers
+            content {
+              mode  = headers.value.mode
+              value = headers.value.value
+            }
+          }
+
+          dynamic "query_params" {
+            for_each = data_masking.value.query_params
+            content {
+              mode  = query_params.value.mode
+              value = query_params.value.value
+            }
+          }
+        }
+      }
+    }
+  }
+
+  dynamic "backend_response" {
+    for_each = each.value.backend_response != null ? [each.value.backend_response] : []
+    content {
+      body_bytes     = backend_response.value.body_bytes
+      headers_to_log = backend_response.value.headers_to_log
+
+      dynamic "data_masking" {
+        for_each = backend_response.value.data_masking != null ? [backend_response.value.data_masking] : []
+        content {
+          dynamic "headers" {
+            for_each = data_masking.value.headers
+            content {
+              mode  = headers.value.mode
+              value = headers.value.value
+            }
+          }
+
+          dynamic "query_params" {
+            for_each = data_masking.value.query_params
+            content {
+              mode  = query_params.value.mode
+              value = query_params.value.value
+            }
+          }
+        }
+      }
+    }
+  }
 }

@@ -13,4 +13,16 @@ locals {
       }
     }
   ]...)
+
+  # One operation policy per (api, operation id), keyed "api/operation" from the caller's literals.
+  operation_policies = merge([
+    for api_key, api in var.apis : {
+      for operation_id, policy in api.operation_policies : "${api_key}/${operation_id}" => {
+        api_key      = api_key
+        operation_id = operation_id
+        xml_content  = policy.xml_content
+        xml_link     = policy.xml_link
+      }
+    }
+  ]...)
 }

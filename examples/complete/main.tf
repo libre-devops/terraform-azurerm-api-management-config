@@ -1,7 +1,8 @@
 # Complete call: the full configuration surface on one Developer-tier instance. An imported
-# OpenAPI definition with an API-scope policy (rate limit plus backend routing), a product with
-# its own policy, a backend with credentials from a secret named value and a circuit breaker, an
-# Application Insights logger with an API diagnostic, and subscriptions at product and API scope.
+# OpenAPI definition with an API-scope policy (rate limit plus backend routing) and an operation
+# policy, a product whose policy pulls in a policy fragment, a backend with credentials from a
+# secret named value and a circuit breaker, an Application Insights logger (keyless, through the
+# instance's managed identity) with an API diagnostic, and subscriptions at product and API scope.
 # Uses -002 names so it coexists with the minimal stack in one self-test run.
 locals {
   location  = lookup(var.regions, var.loc, "uksouth")
@@ -41,9 +42,29 @@ locals {
     <policies>
       <inbound>
         <base />
-        <set-header name="X-Served-By" exists-action="override">
-          <value>libre-devops-apim</value>
-        </set-header>
+        <include-fragment fragment-id="served-by" />
+      </inbound>
+      <backend><base /></backend>
+      <outbound><base /></outbound>
+      <on-error><base /></on-error>
+    </policies>
+  XML
+
+  served_by_fragment = <<-XML
+    <fragment>
+      <set-header name="X-Served-By" exists-action="override">
+        <value>libre-devops-apim</value>
+      </set-header>
+    </fragment>
+  XML
+
+  echo_get_policy = <<-XML
+    <policies>
+      <inbound>
+        <base />
+        <set-query-parameter name="source" exists-action="override">
+          <value>apim</value>
+        </set-query-parameter>
       </inbound>
       <backend><base /></backend>
       <outbound><base /></outbound>
@@ -82,20 +103,6 @@ module "law" {
   }
 }
 
-# No estate module wraps Application Insights yet; the raw resource is the exception the estate
-# rules allow.
-resource "azurerm_application_insights" "this" {
-  resource_group_name = local.rg_name
-  location            = local.location
-  tags                = module.tags.tags
-
-  name             = local.appi_name
-  application_type = "web"
-  workspace_id     = module.law.workspace_ids[local.law_name]
-
-  depends_on = [module.rg]
-}
-
 module "api_management" {
   source  = "libre-devops/api-management/azurerm"
   version = "~> 5.0"
@@ -112,6 +119,26 @@ module "api_management" {
   }
 }
 
+# Local authentication is off on the component (the module's default), so the gateway ingests
+# with its managed identity: the instance's identity is granted Monitoring Metrics Publisher here,
+# and the logger below sets identity_client_id = "SystemAssigned".
+module "application_insights" {
+  source  = "libre-devops/application-insights/azurerm"
+  version = "~> 5.0"
+
+  resource_group_id = module.rg.ids[local.rg_name]
+  location          = local.location
+  tags              = module.tags.tags
+
+  workspace_id = module.law.workspace_ids[local.law_name]
+
+  application_insights = {
+    (local.appi_name) = {
+      monitoring_publishers = [module.api_management.identity_principal_ids[local.apim_name]]
+    }
+  }
+}
+
 module "api_management_config" {
   source = "../../"
 
@@ -120,10 +147,18 @@ module "api_management_config" {
   loggers = {
     app-insights = {
       description = "Gateway telemetry to Application Insights."
-      resource_id = azurerm_application_insights.this.id
+      resource_id = module.application_insights.ids[local.appi_name]
       application_insights = {
-        connection_string = azurerm_application_insights.this.connection_string
+        connection_string  = module.application_insights.connection_strings[local.appi_name]
+        identity_client_id = "SystemAssigned"
       }
+    }
+  }
+
+  policy_fragments = {
+    served-by = {
+      value       = local.served_by_fragment
+      description = "Stamps responses with the gateway that served them."
     }
   }
 
@@ -175,6 +210,10 @@ module "api_management_config" {
       }
 
       policy_xml_content = local.api_policy
+
+      operation_policies = {
+        echoGet = { xml_content = local.echo_get_policy }
+      }
 
       diagnostic = {
         logger_key          = "app-insights"
