@@ -90,6 +90,27 @@ azurerm 5 also registers no resource providers by default. The subscription need
 `Microsoft.ApiManagement` registered; list it in the provider's `resource_providers_to_register`, as
 the examples do.
 
+## Terraform policy
+
+[`policies`](./policies) holds [Terraform policies](https://developer.hashicorp.com/terraform/policy) for
+the resources this module manages. In an HCP Terraform or Terraform Enterprise policy set they check
+every plan, whichever module or resource block a resource comes from.
+
+| Policy | Resource | What it asks for |
+|--------|----------|------------------|
+| `encrypted_protocols_only` | `azurerm_api_management_api` | Set protocols to https, or to wss for a WebSocket API, so that keys and data do not cross the network in clear text. |
+| `api_needs_a_subscription_key` | `azurerm_api_management_api` | Set `subscription_required` to true, so that nobody calls the API without a key. Ignore this if a policy checks callers another way, such as with a token. |
+| `product_needs_a_subscription_key` | `azurerm_api_management_product` | Set `subscription_required` to true, because an open product lets its APIs be called without a key, even those that ask for one. Ignore this if the product's own policy checks callers another way. |
+| `backend_certificate_checked` | `azurerm_api_management_backend` | Set `validate_certificate_chain` and `validate_certificate_name` to true in tls, so that the gateway sends requests only to the real backend. Ignore this if the backend has a self-signed certificate. |
+| `bodies_not_logged` | `azurerm_api_management_api_diagnostic` | Leave out `body_bytes`, or set it to 0, because request and response bodies can carry secrets and personal data. Ignore this if you log them on purpose and control who can read the logs. |
+
+They warn and never stop a run, and the module works the same without them. To use them, copy the
+folder at a release tag into the repository behind your policy set, and raise `enforcement_level` on
+the ones that should stop a run. They need Terraform 1.17 or later. `just policy` checks them with
+[`tfpolicy`](https://developer.hashicorp.com/terraform/policy/install), and the
+[Terraform policy standards](https://libredevops.org/docs/documents/terraform-policy-standards) say how
+they are written.
+
 ## Security scan exceptions
 
 CI runs a trivy config scan that gates on HIGH and CRITICAL findings. Waivers live in
