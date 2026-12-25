@@ -54,13 +54,13 @@ resource_policy "azurerm_api_management_backend" "backend_certificate_checked" {
 resource_policy "azurerm_api_management_api_diagnostic" "bodies_not_logged" {
   enforcement_level = "advisory"
 
-  locals {
-    messages = core::concat(attrs.frontend_request, attrs.frontend_response, attrs.backend_request, attrs.backend_response)
-  }
-
   enforce {
-    # Left out of a block, no body is logged.
-    condition     = core::alltrue([for message in local.messages : message.body_bytes == null || message.body_bytes == 0])
+    # Left out of a block, no body is logged. A block that is left out is unknown in the plan, so each block
+    # is judged by itself: a list of all four would be unknown too.
+    condition = core::alltrue([
+      for messages in [attrs.frontend_request, attrs.frontend_response, attrs.backend_request, attrs.backend_response] :
+      core::alltrue([for message in messages : message.body_bytes == null || message.body_bytes == 0])
+    ])
     error_message = "Leave out body_bytes, or set it to 0, because request and response bodies can carry secrets and personal data. Ignore this if you log them on purpose and control who can read the logs."
   }
 }
